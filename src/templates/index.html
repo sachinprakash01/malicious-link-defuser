@@ -798,8 +798,8 @@
           <label class="model-option selected" id="cardBaseline">
             <input type="radio" name="modelChoice" value="baseline" checked>
             <div>
-              <div class="model-title">Baseline Random Forest Ensemble</div>
-              <div class="model-desc">Trained on the Vrbancic Phishing Websites Dataset (88,647 URLs).</div>
+              <div class="model-title">Random Forest Ensemble v3 (Tranco + OpenPhish)</div>
+              <div class="model-desc">Trained with domain-isolated GroupKFold on realistic web &amp; phishing paths.</div>
             </div>
           </label>
         </div>
@@ -861,8 +861,9 @@
           </div>
 
           <div class="comparison-row">
-            <div><span style="color:var(--text-muted)">Uncalibrated Model Score:</span> <span id="rawMlBadge" class="chip-badge raw">0.0%</span></div>
-            <div><span style="color:var(--text-muted)">Defuser Engine Outcome:</span> <span id="defusedBadge" class="chip-badge defused">EVALUATED 0.0%</span></div>
+            <div><span style="color:var(--text-muted)">Raw ML Probability:</span> <span id="rawMlBadge" class="chip-badge raw">0.0%</span></div>
+            <div><span style="color:var(--text-muted)">Rule Override:</span> <span id="ruleOverrideBadge" class="chip-badge warning">None (Pure ML)</span></div>
+            <div><span style="color:var(--text-muted)">Defuser Outcome:</span> <span id="defusedBadge" class="chip-badge defused">EVALUATED 0.0%</span></div>
           </div>
 
           <div class="triage-card">
@@ -904,29 +905,31 @@
           </div>
         </div>
 
-        <!-- TAB 2: FEATURE SIGNALS & GLOBAL IMPORTANCE -->
+        <!-- TAB 2: EXPLAINABLE AI & SHAP CONTRIBUTIONS -->
         <div id="tab-sensors" class="tab-page">
-          <span class="form-group-title">Global feature importance (same for every URL)</span>
-          <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px">Ensemble Mean Decrease in Impurity (Gini importance) across all 88,647 training dataset samples.</p>
+          <span class="form-group-title">Per-URL SHAP Feature Contributions</span>
+          <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px">Signed TreeExplainer contributions calculated dynamically for this specific URL, showing exact feature push towards Phishing (+) or Safe (-).</p>
           <table class="log-table">
             <thead>
               <tr>
                 <th>SIGNAL KEY</th>
-                <th>GLOBAL WEIGHT</th>
                 <th>EXTRACTED VALUE</th>
-                <th>DESCRIPTION</th>
+                <th>SHAP IMPACT</th>
+                <th>DIRECTION / PUSH</th>
+                <th>STRUCTURAL EXPLANATION</th>
               </tr>
             </thead>
             <tbody id="topSignalsBody"></tbody>
           </table>
 
-          <span class="form-group-title" style="margin-top:24px">Complete 16-Dimensional Feature Vector</span>
+          <span class="form-group-title" style="margin-top:24px">Complete 16-Dimensional Feature Attribution Vector</span>
           <table class="log-table">
             <thead>
               <tr>
                 <th>FEATURE KEY</th>
-                <th>VALUE</th>
-                <th>GLOBAL WEIGHT</th>
+                <th>EXTRACTED VALUE</th>
+                <th>SHAP IMPACT</th>
+                <th>DIRECTION</th>
                 <th>STRUCTURAL EXPLANATION</th>
               </tr>
             </thead>
@@ -1100,6 +1103,17 @@
       riskMeterBar.style.width = Math.min(100, Math.max(0, score)) + '%';
       rawMlBadge.textContent = `${rawMl.toFixed(1)}%`;
 
+      const ruleOverrideBadge = document.getElementById('ruleOverrideBadge');
+      if (ruleOverrideBadge) {
+        if (data.rule_override) {
+          ruleOverrideBadge.textContent = data.rule_override;
+          ruleOverrideBadge.className = 'chip-badge warning';
+        } else {
+          ruleOverrideBadge.textContent = 'None (Pure ML)';
+          ruleOverrideBadge.className = 'chip-badge defused';
+        }
+      }
+
       const mitreTag = data.mitre && data.mitre.id !== 'N/A' && data.mitre.id !== 'BENIGN'
         ? ` • MITRE ATT&CK: ${data.mitre.id} (${data.mitre.name})`
         : '';
@@ -1157,7 +1171,7 @@
         document.getElementById('anatShort').textContent = data.anatomy.is_shortened ? 'YES (SHORTENER)' : 'NO';
       }
 
-      // Top Global Feature Importance Table (DOM creation, textContent only)
+      // Top Dynamic SHAP Feature Contributions Table
       const topSignalsBody = document.getElementById('topSignalsBody');
       while (topSignalsBody.firstChild) {
         topSignalsBody.removeChild(topSignalsBody.firstChild);
@@ -1171,28 +1185,41 @@
           tdName.style.fontWeight = '600';
           tdName.textContent = feat.name;
 
-          const tdImp = document.createElement('td');
-          tdImp.textContent = (feat.importance * 100).toFixed(1) + '%';
-
           const tdVal = document.createElement('td');
           const spanVal = document.createElement('span');
           spanVal.className = 'val-strong';
           spanVal.textContent = String(feat.value);
           tdVal.appendChild(spanVal);
 
+          const tdShap = document.createElement('td');
+          const valNum = feat.shap_value !== undefined ? feat.shap_value : (feat.importance || 0);
+          const sign = valNum > 0 ? '+' : '';
+          tdShap.textContent = `${sign}${valNum.toFixed(4)}`;
+          tdShap.style.fontFamily = 'var(--font-mono)';
+          tdShap.style.fontWeight = '700';
+          tdShap.style.color = (feat.direction === 'phishing' || valNum > 0) ? 'var(--threat-red)' : 'var(--safe-green)';
+
+          const tdDir = document.createElement('td');
+          const spanDir = document.createElement('span');
+          const isPhish = (feat.direction === 'phishing' || valNum > 0);
+          spanDir.className = `chip-badge ${isPhish ? 'raw' : 'defused'}`;
+          spanDir.textContent = isPhish ? 'PUSH PHISHING (+)' : 'PUSH SAFE (-)';
+          tdDir.appendChild(spanDir);
+
           const tdDesc = document.createElement('td');
           tdDesc.textContent = feat.description;
 
           tr.appendChild(tdName);
-          tr.appendChild(tdImp);
           tr.appendChild(tdVal);
+          tr.appendChild(tdShap);
+          tr.appendChild(tdDir);
           tr.appendChild(tdDesc);
 
           topSignalsBody.appendChild(tr);
         });
       }
 
-      // Complete 16 Sensors Forensics Table (DOM creation, textContent only)
+      // Complete 16 Sensors Attribution Vector Table
       const allSensorsBody = document.getElementById('allSensorsBody');
       while (allSensorsBody.firstChild) {
         allSensorsBody.removeChild(allSensorsBody.firstChild);
@@ -1212,15 +1239,28 @@
           spanVal.textContent = String(feat.value);
           tdVal.appendChild(spanVal);
 
-          const tdImp = document.createElement('td');
-          tdImp.textContent = (feat.importance * 100).toFixed(1) + '%';
+          const tdShap = document.createElement('td');
+          const valNum = feat.shap_value !== undefined ? feat.shap_value : (feat.importance || 0);
+          const sign = valNum > 0 ? '+' : '';
+          tdShap.textContent = `${sign}${valNum.toFixed(4)}`;
+          tdShap.style.fontFamily = 'var(--font-mono)';
+          tdShap.style.fontWeight = '700';
+          tdShap.style.color = (feat.direction === 'phishing' || valNum > 0) ? 'var(--threat-red)' : 'var(--safe-green)';
+
+          const tdDir = document.createElement('td');
+          const spanDir = document.createElement('span');
+          const isPhish = (feat.direction === 'phishing' || valNum > 0);
+          spanDir.className = `chip-badge ${isPhish ? 'raw' : 'defused'}`;
+          spanDir.textContent = isPhish ? 'PHISHING (+)' : 'SAFE (-)';
+          tdDir.appendChild(spanDir);
 
           const tdDesc = document.createElement('td');
           tdDesc.textContent = feat.description;
 
           tr.appendChild(tdName);
           tr.appendChild(tdVal);
-          tr.appendChild(tdImp);
+          tr.appendChild(tdShap);
+          tr.appendChild(tdDir);
           tr.appendChild(tdDesc);
 
           allSensorsBody.appendChild(tr);

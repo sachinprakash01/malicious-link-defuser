@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 import joblib
 import pandas as pd
 import tldextract
+import shap
 from flask import Flask, render_template, request, jsonify
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
@@ -25,13 +26,23 @@ MODELS_DIR = os.path.join(PROJECT_ROOT, "models")
 
 BASELINE_MODEL_PATH = os.path.join(MODELS_DIR, "rf_baseline.joblib")
 BASELINE_FEATURES_PATH = os.path.join(MODELS_DIR, "baseline_features.joblib")
+V3_MODEL_PATH = os.path.join(MODELS_DIR, "rf_v3.joblib")
+V3_FEATURES_PATH = os.path.join(MODELS_DIR, "v3_features.joblib")
+V3_EXPLAINER_PATH = os.path.join(MODELS_DIR, "shap_explainer_v3.joblib")
 
-# Load models and features once at module level
-if not os.path.exists(BASELINE_MODEL_PATH) or not os.path.exists(BASELINE_FEATURES_PATH):
-    raise FileNotFoundError(f"Model or feature file not found in {MODELS_DIR}.")
-
-MODEL = joblib.load(BASELINE_MODEL_PATH)
-FEATURE_ORDER = joblib.load(BASELINE_FEATURES_PATH)
+# Load models once at startup — prefer v3 if available
+if os.path.exists(V3_MODEL_PATH) and os.path.exists(V3_FEATURES_PATH):
+    MODEL = joblib.load(V3_MODEL_PATH)
+    FEATURE_ORDER = joblib.load(V3_FEATURES_PATH)
+    SHAP_EXPLAINER = joblib.load(V3_EXPLAINER_PATH) if os.path.exists(V3_EXPLAINER_PATH) else None
+    MODEL_LABEL = "Random Forest v3 (Tranco + OpenPhish/PhishTank)"
+elif os.path.exists(BASELINE_MODEL_PATH) and os.path.exists(BASELINE_FEATURES_PATH):
+    MODEL = joblib.load(BASELINE_MODEL_PATH)
+    FEATURE_ORDER = joblib.load(BASELINE_FEATURES_PATH)
+    SHAP_EXPLAINER = None
+    MODEL_LABEL = "Random Forest Baseline (Vrbancic 88,647 URLs)"
+else:
+    raise FileNotFoundError(f"No model files found in {MODELS_DIR}.")
 
 # Module-level ThreadPoolExecutor for DNS resolution
 _dns_executor = concurrent.futures.ThreadPoolExecutor(max_workers=8)
@@ -249,29 +260,60 @@ def get_prediction_result(url: str, model_choice: str = "baseline"):
     raw_ml_proba = float(MODEL.predict_proba(X)[0][1])
     raw_ml_score = round(raw_ml_proba * 100, 1)
 
-    importances = MODEL.feature_importances_
-    top_idx = importances.argsort()[::-1][:3]
-    top_reasons = [FEATURE_ORDER[i] for i in top_idx]
+    # Compute per-URL SHAP contributions (if v3 explainer available), else fall back to global importance
+    if SHAP_EXPLAINER is not None:
+        try:
+            sv = SHAP_EXPLAINER.shap_values(X)
+            # shap 0.54.1 returns shape (N, D, 2) for binary RF
+            if hasattr(sv, "shape") and len(sv.shape) == 3:
+                phish_sv = sv[0, :, 1]
+            elif isinstance(sv, list) and len(sv) == 2:
+                phish_sv = sv[1][0]
+            else:
+                phish_sv = sv[0]
 
-    top_features = [
-        {
-            "name": f,
-            "value": feats.get(f, 0),
-            "description": FEATURE_DESCRIPTIONS.get(f, ""),
-            "importance": round(float(importances[FEATURE_ORDER.index(f)]), 4)
-        }
-        for f in top_reasons
-    ]
-
-    all_features = [
-        {
-            "name": f,
-            "value": feats.get(f, 0),
-            "description": FEATURE_DESCRIPTIONS.get(f, ""),
-            "importance": round(float(importances[FEATURE_ORDER.index(f)]), 4) if f in FEATURE_ORDER else 0.0
-        }
-        for f in FEATURE_ORDER
-    ]
+            all_features_sorted = sorted(
+                [
+                    {
+                        "name": f,
+                        "value": feats.get(f, 0),
+                        "shap_value": round(float(phish_sv[i]), 4),
+                        "direction": "phishing" if phish_sv[i] > 0 else "safe",
+                        "description": FEATURE_DESCRIPTIONS.get(f, ""),
+                    }
+                    for i, f in enumerate(FEATURE_ORDER)
+                ],
+                key=lambda x: abs(x["shap_value"]),
+                reverse=True,
+            )
+            top_features = all_features_sorted[:5]
+            all_features = all_features_sorted
+        except Exception:
+            logging.exception("SHAP computation failed; falling back to global importance")
+            SHAP_EXPLAINER_fallback = None
+            importances = MODEL.feature_importances_
+            top_idx = importances.argsort()[::-1][:3]
+            top_reasons = [FEATURE_ORDER[i] for i in top_idx]
+            top_features = [
+                {"name": f, "value": feats.get(f, 0), "description": FEATURE_DESCRIPTIONS.get(f, ""), "importance": round(float(importances[FEATURE_ORDER.index(f)]), 4)}
+                for f in top_reasons
+            ]
+            all_features = [
+                {"name": f, "value": feats.get(f, 0), "description": FEATURE_DESCRIPTIONS.get(f, ""), "importance": round(float(importances[FEATURE_ORDER.index(f)]), 4) if f in FEATURE_ORDER else 0.0}
+                for f in FEATURE_ORDER
+            ]
+    else:
+        importances = MODEL.feature_importances_
+        top_idx = importances.argsort()[::-1][:3]
+        top_reasons = [FEATURE_ORDER[i] for i in top_idx]
+        top_features = [
+            {"name": f, "value": feats.get(f, 0), "description": FEATURE_DESCRIPTIONS.get(f, ""), "importance": round(float(importances[FEATURE_ORDER.index(f)]), 4)}
+            for f in top_reasons
+        ]
+        all_features = [
+            {"name": f, "value": feats.get(f, 0), "description": FEATURE_DESCRIPTIONS.get(f, ""), "importance": round(float(importances[FEATURE_ORDER.index(f)]), 4) if f in FEATURE_ORDER else 0.0}
+            for f in FEATURE_ORDER
+        ]
 
     # 3. IP and DNS resolution
     is_ip = is_ip_host(host)
@@ -297,9 +339,11 @@ def get_prediction_result(url: str, model_choice: str = "baseline"):
 
     is_defused = False
     defuser_status = "standard"
+    rule_override = None
 
     # Branch 1: Private IP -> "Private / Local Address", neutral status, not phishing
     if is_private_ip(host):
+        rule_override = "PRIVATE IP RULE"
         verdict = "Private / Local Address"
         risk_score = 0.0
         threat_class = "Private / Local Network Address"
@@ -321,6 +365,7 @@ def get_prediction_result(url: str, model_choice: str = "baseline"):
 
     # Branch 2: Brand Impersonation
     elif is_impersonation:
+        rule_override = "BRAND IMPERSONATION RULE"
         verdict = "Malicious / Phishing"
         risk_score = 99.5
         threat_class = "Credential Harvesting / Brand Spoofing"
@@ -342,6 +387,7 @@ def get_prediction_result(url: str, model_choice: str = "baseline"):
 
     # Branch 3: Public IP Host
     elif is_ip:
+        rule_override = "PUBLIC IP RULE"
         verdict = "Suspicious Direct IP Host"
         risk_score = max(raw_ml_score, 65.0)
         threat_class = "Public Direct IP Host"
@@ -363,6 +409,7 @@ def get_prediction_result(url: str, model_choice: str = "baseline"):
 
     # Branch 4: Trusted Authority Platform
     elif is_authority:
+        rule_override = "AUTHORITY ALLOWLIST RULE"
         verdict = "Likely Safe"
         risk_score = min(round(raw_ml_score * 0.025, 1), 2.5) if raw_ml_score >= 50.0 else raw_ml_score
         threat_class = "Verified Benign Platform"
@@ -387,6 +434,7 @@ def get_prediction_result(url: str, model_choice: str = "baseline"):
 
     # Branch 5: Shortened URL
     elif feats.get("url_shortened", 0) == 1:
+        rule_override = "URL SHORTENER RULE"
         verdict = "Suspicious (hidden destination)"
         risk_score = max(raw_ml_score, 60.0)
         threat_class = "Obfuscated Redirector"
@@ -444,6 +492,7 @@ def get_prediction_result(url: str, model_choice: str = "baseline"):
         "verdict": verdict,
         "risk_score": risk_score,
         "raw_ml_score": raw_ml_score,
+        "rule_override": rule_override,
         "threat_class": threat_class,
         "is_defused": is_defused,
         "defuser_status": defuser_status,
@@ -457,7 +506,7 @@ def get_prediction_result(url: str, model_choice: str = "baseline"):
         "all_features": all_features,
         "anatomy": anatomy,
         "note": None,
-        "model_used": "Random Forest Ensemble (Vrbancic et al. 2020, 88,647 URLs)"
+        "model_used": MODEL_LABEL
     }
 
 
