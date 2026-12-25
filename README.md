@@ -90,8 +90,9 @@ model.
    copies defanged addresses, toggles the theme, and keeps session-only recent
    checks.
 
-The model, feature extraction, training code, and rule thresholds are
-unchanged by this work.
+The model, feature extraction, training code, and score thresholds are
+unchanged. Trust-list and brand-name rules were revised; see
+[CHANGES.md](CHANGES.md).
 
 ## Input validation and normalisation
 
@@ -350,10 +351,10 @@ The request body limit is fixed at 8 KB (`MAX_CONTENT_LENGTH`).
 - **Start Command**: `gunicorn src.app:app`
 - **Required artifacts** (checked in): `models/rf_v3.joblib`,
   `models/v3_features.joblib`, `models/shap_explainer_v3.joblib`
-- **Recommended artifact**: `models/model_meta.json`. It is not checked in yet;
-  generate it with `python src/model_meta.py` after training. If it is missing,
-  the app logs a warning and starts; if present and it does not match the
-  runtime versions or artifact hashes, the app refuses to start.
+- **Metadata**: `models/model_meta.json` is checked in and pins Python 3.12.10
+  and the library versions. If it does not match the runtime, the app refuses
+  to start, so run it on Python 3.12.10 (`.python-version`). Regenerate it with
+  `python src/model_meta.py` after any retrain.
 
 The app is designed for the Render free tier: no new dependencies beyond the
 existing pinned requirements, in-memory rate limiting, and hard timeouts on
@@ -366,7 +367,7 @@ limits are not shared across multiple instances or preserved across restarts.
 data/dataset_v3.csv              <- v3 training data (git-ignored)
 models/                          <- v3 model, features, SHAP explainer, optional metadata
 figures/                         <- evaluation figures
-results_v3.json                  <- v3 evaluation results
+results.json                     <- earlier experiment results (see caveats)
 src/app.py                       <- Flask app, routes, existing classifier/rule layer
 src/url_validation.py            <- input validation, normalisation, defanging
 src/presentation.py              <- verdict/confidence/risk copy and plain-English explanations
@@ -403,15 +404,25 @@ compatibility with the legacy `/check` endpoint and rule tests.
 
 ## Model and training (unchanged)
 
-The served v3 model is trained on `data/dataset_v3.csv`: Tranco legitimate URLs
-plus OpenPhish and PhishTank phishing URLs. The checked-in evaluation in
-`results_v3.json` covers 6,285 URLs (4,774 train / 1,511 test) with 16 lexical
-features.
+The served v3 model is trained on `data/dataset_v3.csv` (git-ignored, so the
+training data is not in the repository): Tranco legitimate URLs plus OpenPhish
+and PhishTank phishing URLs. The evaluation below was produced by
+`src/train_v3.py` and covers 6,285 URLs (4,774 train / 1,511 test) with 16
+lexical features.
 
-| Evaluation | Precision | Recall | F1 | ROC-AUC |
-|---|---:|---:|---:|---:|
-| 5-fold grouped CV | 87.92% | 85.68% | 86.75% | 93.53% |
-| Time-based holdout | 91.07% | 79.56% | 84.93% | 92.25% |
+> **Caveats on these numbers.** The "time-based" split orders phishing URLs by
+> `collected_at`. Records from one OpenPhish or Tranco snapshot share a single
+> timestamp, so the split is less time-based than its name suggests. The
+> legitimate test domains are chosen at random. The results file produced by
+> that run, `results_v3.json`, is not in this repository. `results.json` is
+> from an earlier experiment on a different public dataset (88,647 URLs). Its
+> "refined" model (96.63% accuracy) is not the model served here, so do not
+> read that figure as this app's performance.
+
+The metric tables that used to appear here came from `results_v3.json`, which is
+not in this repository, so they cannot be reproduced from it. Treat any figures
+quoted for this model as unverified until the results file and training data
+are added back.
 
 Retrain with `python src/train_v3.py`, then write artifact metadata with
 `python src/model_meta.py`. The training scripts and artifacts were not modified

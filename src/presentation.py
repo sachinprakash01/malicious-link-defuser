@@ -59,6 +59,7 @@ RULE_NAMES = {
     "PRIVATE IP RULE": "Private or local address",
     "OBFUSCATED IP RULE": "Hidden numeric address",
     "BRAND IMPERSONATION RULE": "Brand impersonation",
+    "BRAND NAME RULE": "Brand name in domain",
     "PUBLIC IP RULE": "Direct IP address",
     "AUTHORITY ALLOWLIST RULE": "Trusted domain",
     "USER-HOSTED CONTENT RULE": "User-hosted page",
@@ -74,6 +75,7 @@ ADVICE = {
 
 RULE_ADVICE = {
     "BRAND IMPERSONATION RULE": "Don't open this link. If it claims to be a company you use, open that company's app or type its official address yourself.",
+    "BRAND NAME RULE": "Before you trust this site, make sure it is the official one. If you are unsure, type the company's address yourself.",
 }
 
 
@@ -104,6 +106,12 @@ def _rule_copy(raw: dict) -> dict:
         explanation = (
             f"The address is made to look like {brand}, but the page is hosted on {root}. "
             f"Official {brand} links do not normally use this domain."
+        )
+    elif rule == "BRAND NAME RULE":
+        brand = _brand_from_analysis(raw) or "a well-known brand"
+        explanation = (
+            f"The domain {root} contains the name {brand}, but it is not an official {brand} domain. "
+            "Unrelated sites often use brand names, so this alone does not prove the link is harmful."
         )
     elif rule == "OBFUSCATED IP RULE":
         explanation = (
