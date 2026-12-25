@@ -84,13 +84,13 @@ AUTHORITY_DOMAINS = {
 # User-content roots: trust ONLY host == root or "www." + root, never other subdomains
 USER_CONTENT_ROOTS = {
     "google.com", "medium.com", "github.com", "microsoft.com", "amazon.com",
-    "googleapis.com", "googleusercontent.com"
+    "googleapis.com", "googleusercontent.com", "amazonaws.com"
 }
 
 # User-hosted content roots are never treated as a benign authority by themselves.
 USER_HOSTED_ROOTS = {
     "google.com", "googleapis.com", "googleusercontent.com", "github.io",
-    "blogspot.com", "notion.site", "dropbox.com", "medium.com"
+    "blogspot.com", "notion.site", "dropbox.com", "medium.com", "amazonaws.com"
 }
 
 # Untrusted hosting platforms: never trusted
@@ -98,6 +98,42 @@ UNTRUSTED_HOSTS = {
     "github.io", "blogspot.com", "netlify.app", "vercel.app", "web.app",
     "firebaseapp.com", "pages.dev", "herokuapp.com"
 }
+
+# Shared hosting platforms where anyone can publish under a subdomain. These are
+# trusted only at the bare domain, never per subdomain, and are treated as
+# user-hosted content (see USER_HOSTED_ROOTS).
+SHARED_HOSTING_ROOTS = {"amazonaws.com"}
+
+# First-party Google services that are not user-published content. Docs, Drive,
+# Sites, Forms and Script stay out of this set because anyone can publish there.
+FIRST_PARTY_GOOGLE_HOSTS = {
+    f"{service}.google.com"
+    for service in ("mail", "accounts", "calendar", "maps", "play", "meet", "news")
+}
+
+# Words that point to a login, payment or account lure. A protected brand name
+# on an unrelated domain is only rated Dangerous when one of these appears as a
+# whole word in the link. Without one it is rated Suspicious (see Branch 3).
+LURE_KEYWORDS = frozenset({
+    "login", "signin", "verify", "verification", "secure",
+    "security", "account", "update", "billing", "payment", "password", "auth",
+    "confirm", "unlock", "reset", "wallet", "kyc", "reactivate", "suspend",
+    "invoice", "refund", "support", "help", "restore", "recover", "alert",
+    "notice", "validate", "access", "unusual", "limited", "suspended",
+})
+
+
+# Raw model score at or above which an allowlist match no longer counts as Safe.
+# A new rule threshold, separate from the Safe/Suspicious/Dangerous cut-offs.
+ALLOWLIST_OVERRIDE_RAW_SCORE = 90.0
+
+
+def has_lure_keyword(url: str) -> bool:
+    """True when a login, payment or account word appears as a whole token."""
+    text = (url or "").lower()
+    tokens = set(re.split(r"[^a-z0-9]+", text))
+    return bool(tokens & LURE_KEYWORDS) or "sign-in" in text
+
 
 # Risk may be reduced from the raw ML score by this fixed factor for an
 # allowlisted host. The factor is documented in the API response text.
@@ -181,7 +217,10 @@ app = Flask(
     template_folder=os.path.join(BASE_DIR, "templates")
 )
 app.config["MAX_CONTENT_LENGTH"] = 8 * 1024
-app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
+# Trust X-Forwarded-For only behind the hosting proxy (Render sets RENDER=true),
+# or when TRUST_PROXY=1 is set explicitly. Otherwise clients could spoof their IP.
+if os.environ.get("RENDER") or os.environ.get("TRUST_PROXY") == "1":
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
 
 API_CHECK_RATE_LIMIT = os.environ.get("API_CHECK_RATE_LIMIT", "20 per minute")
 LEGACY_CHECK_RATE_LIMIT = os.environ.get("LEGACY_CHECK_RATE_LIMIT", "30 per minute")
@@ -461,6 +500,8 @@ def is_user_content_host(host: str) -> bool:
     if not host:
         return False
     host = host.lower().rstrip(".")
+    if host in FIRST_PARTY_GOOGLE_HOSTS:
+        return False
     if any(_host_matches_suffix(host, root) for root in USER_HOSTED_ROOTS):
         return True
     return any(_host_matches_suffix(host, untrusted) for untrusted in UNTRUSTED_HOSTS)
@@ -478,6 +519,9 @@ def is_trusted(host: str, root_domain: str, query: str = "") -> bool:
 
     if _has_redirect_target(query):
         return False
+
+    if host in FIRST_PARTY_GOOGLE_HOSTS:
+        return True
 
     # Untrusted hosting platforms are never trusted.
     for untrusted in UNTRUSTED_HOSTS:
@@ -630,7 +674,31 @@ def get_prediction_result(url: str):
             "summary": "Obfuscated numeric host; inspect in sandbox before permitting access."
         }
 
-    # Branch 3: Brand Impersonation
+    # Branch 3a: Brand name in an unrelated domain, with no login/payment wording
+    elif is_impersonation and not has_lure_keyword(url):
+        rule_override = "BRAND NAME RULE"
+        verdict = "Suspicious"
+        # Capped below the "critical" band: the brand word alone is not proof of phishing.
+        risk_score = min(max(raw_ml_score, 65.0), 74.9)
+        threat_class = "Brand Name in Domain"
+        defuser_status = "warning"
+        defuser_action = (
+            f"BRAND NAME IN DOMAIN: domain '{root_domain}' contains the protected brand '{target_brand}' "
+            "but is not an official domain for it. No login or payment wording was found. "
+            "Verify the site before trusting it."
+        )
+        mitre = {
+            "id": "T1656",
+            "name": "Impersonation",
+            "tactic": "Defense Evasion"
+        }
+        triage = {
+            "action": "VERIFY SITE",
+            "badge": "warning",
+            "summary": "Brand name in an unrelated domain; confirm it is the real site before trusting it."
+        }
+
+    # Branch 3b: Brand Impersonation with login, payment or account wording
     elif is_impersonation:
         rule_override = "BRAND IMPERSONATION RULE"
         verdict = "Malicious / Phishing"
@@ -674,6 +742,28 @@ def get_prediction_result(url: str):
             "summary": "Direct public IP host bypasses standard domain reputation filters. Inspect in sandbox."
         }
 
+    # Branch 5a: Allowlisted host, but the model is highly confident it is phishing
+    elif is_authority and raw_ml_score >= ALLOWLIST_OVERRIDE_RAW_SCORE:
+        rule_override = "AUTHORITY ALLOWLIST RULE"
+        verdict = "Suspicious"
+        risk_score = min(raw_ml_score, 74.9)
+        threat_class = "Allowlisted Host With High Model Score"
+        defuser_status = "warning"
+        defuser_action = (
+            f"ALLOWLIST CONFLICT: Domain '{root_domain}' is on the allowlist, but the model score "
+            f"({raw_ml_score}%) is very high. The allowlist does not reduce risk here. Verify before trusting."
+        )
+        mitre = {
+            "id": "T1566",
+            "name": "Phishing",
+            "tactic": "Initial Access"
+        }
+        triage = {
+            "action": "VERIFY SITE",
+            "badge": "warning",
+            "summary": "Allowlisted domain with a very high model score; confirm the exact address before trusting it."
+        }
+
     # Branch 5: Known-domain allowlist
     elif is_authority:
         rule_override = "AUTHORITY ALLOWLIST RULE"
@@ -697,6 +787,28 @@ def get_prediction_result(url: str):
             "action": "PERMIT / ALLOWLISTED",
             "badge": "safe",
             "summary": "Matches known-domain allowlist; no redirect params detected."
+        }
+
+    # Branch 6a: User-hosted page with login/payment wording and a very high model score
+    elif is_user_content_host(host) and raw_ml_score >= ALLOWLIST_OVERRIDE_RAW_SCORE and has_lure_keyword(url):
+        rule_override = "USER-HOSTED CONTENT RULE"
+        verdict = "Malicious / Phishing"
+        risk_score = raw_ml_score
+        threat_class = "Credential Harvesting on User-Hosted Page"
+        defuser_status = "danger"
+        defuser_action = (
+            f"USER-HOSTED LOGIN LURE: Host '{root_domain}' lets anyone publish pages, the link contains "
+            f"login or payment wording, and the model score is very high ({raw_ml_score}%)."
+        )
+        mitre = {
+            "id": "T1566",
+            "name": "Phishing",
+            "tactic": "Initial Access"
+        }
+        triage = {
+            "action": "BLOCK & SINKHOLE",
+            "badge": "danger",
+            "summary": "Do not open. Login wording on a user-hosted page with a very high model score."
         }
 
     # Branch 6: User-hosted content
