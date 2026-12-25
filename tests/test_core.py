@@ -6,7 +6,7 @@ from extract_features import extract_features
 
 
 def run(url):
-    return appmod.get_prediction_result(url, "baseline")
+    return appmod.get_prediction_result(url)
 
 
 def test_userinfo_does_not_spoof_host():

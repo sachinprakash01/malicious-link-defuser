@@ -1,1281 +1,277 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en" data-theme="light">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Malicious Link Defuser // Threat Console</title>
-  
-  <!-- Inter & JetBrains Mono -->
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Link Defuser — Look before you click</title>
+  <meta name="description" content="Paste a link and get a plain-English second opinion: safe, suspicious, or dangerous, with the reasons behind it.">
+  <meta name="theme-color" content="#edf3f0">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b5d55'/%3E%3Ccircle cx='14' cy='14' r='6' fill='none' stroke='%23fff' stroke-width='2.4'/%3E%3Cpath d='m19 19 5 5' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+  <script>
+    (function () {
+      try {
+        var saved = window.localStorage.getItem("linkdefuser.theme");
+        var dark = saved
+          ? saved === "dark"
+          : window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+      } catch (err) {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-
-  <style>
-    :root {
-      /* SOC Slate Palette */
-      --bg-base: #0B0F19;
-      --card-bg: #111827;
-      --card-bg-hover: #1F2937;
-      --card-border: #1F2937;
-      --card-border-light: #374151;
-      
-      --text-white: #F9FAFB;
-      --text-heading: #F3F4F6;
-      --text-body: #D1D5DB;
-      --text-muted: #9CA3AF;
-      --text-dim: #6B7280;
-
-      /* Primary Brand / Action Color */
-      --primary: #2563EB;
-      --primary-hover: #1D4ED8;
-      --primary-light: rgba(37, 99, 235, 0.15);
-
-      /* Functional Threat Colors */
-      --threat-red: #EF4444;
-      --threat-red-bg: rgba(239, 68, 68, 0.1);
-      --threat-red-border: rgba(239, 68, 68, 0.3);
-
-      --safe-green: #10B981;
-      --safe-green-bg: rgba(16, 185, 129, 0.1);
-      --safe-green-border: rgba(16, 185, 129, 0.3);
-
-      --warning-amber: #F59E0B;
-      --warning-amber-bg: rgba(245, 158, 11, 0.1);
-      --warning-amber-border: rgba(245, 158, 11, 0.3);
-
-      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      --font-mono: 'JetBrains Mono', Consolas, monospace;
-    }
-
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-
-    body {
-      background-color: var(--bg-base);
-      color: var(--text-body);
-      font-family: var(--font-sans);
-      font-size: 14px;
-      line-height: 1.5;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    /* Top Navigation Bar */
-    .navbar {
-      background: #0D1322;
-      border-bottom: 1px solid var(--card-border);
-      padding: 12px 32px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-
-    .nav-brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .brand-logo {
-      width: 28px;
-      height: 28px;
-      background: var(--primary-light);
-      border: 1px solid rgba(37, 99, 235, 0.4);
-      border-radius: 6px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: var(--primary);
-    }
-
-    .brand-title {
-      font-weight: 700;
-      font-size: 15px;
-      color: var(--text-white);
-      letter-spacing: -0.2px;
-    }
-
-    .brand-badge {
-      font-family: var(--font-mono);
-      font-size: 10.5px;
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid var(--card-border-light);
-      color: var(--text-muted);
-      padding: 2px 7px;
-      border-radius: 4px;
-    }
-
-    .nav-telemetry {
-      display: flex;
-      align-items: center;
-      gap: 20px;
-      font-size: 12px;
-      color: var(--text-muted);
-    }
-
-    /* Main Container */
-    .app-container {
-      max-width: 1200px;
-      width: 100%;
-      margin: 32px auto;
-      padding: 0 24px;
-      flex: 1;
-    }
-
-    /* Page Header */
-    .header-panel {
-      margin-bottom: 24px;
-    }
-
-    .header-panel h1 {
-      font-size: 24px;
-      font-weight: 800;
-      color: var(--text-white);
-      letter-spacing: -0.5px;
-    }
-
-    .header-panel p {
-      font-size: 14px;
-      color: var(--text-muted);
-      margin-top: 4px;
-    }
-
-    /* Main Card Panel */
-    .console-card {
-      background: var(--card-bg);
-      border: 1px solid var(--card-border);
-      border-radius: 12px;
-      padding: 28px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
-    }
-
-    .form-group-title {
-      font-size: 12px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-      color: var(--text-muted);
-      margin-bottom: 8px;
-      display: block;
-    }
-
-    /* URL Search Input Bar */
-    .search-box {
-      display: flex;
-      gap: 10px;
-      margin-bottom: 16px;
-    }
-
-    .input-group {
-      flex: 1;
-      position: relative;
-      display: flex;
-      align-items: center;
-    }
-
-    .input-icon {
-      position: absolute;
-      left: 16px;
-      color: var(--text-dim);
-      display: flex;
-      align-items: center;
-      pointer-events: none;
-    }
-
-    input[type="text"] {
-      width: 100%;
-      background: #0B0F19;
-      border: 1px solid var(--card-border-light);
-      border-radius: 8px;
-      padding: 14px 16px 14px 44px;
-      color: var(--text-white);
-      font-family: var(--font-mono);
-      font-size: 13.5px;
-      outline: none;
-      transition: all 0.2s ease;
-    }
-
-    input[type="text"]:focus {
-      border-color: var(--primary);
-      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
-    }
-
-    .btn-primary {
-      background: var(--primary);
-      color: var(--text-white);
-      border: none;
-      border-radius: 8px;
-      padding: 0 24px;
-      font-weight: 600;
-      font-size: 14px;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      transition: background 0.2s ease;
-      white-space: nowrap;
-    }
-
-    .btn-primary:hover {
-      background: var(--primary-hover);
-    }
-
-    .btn-primary:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-    }
-
-    /* Quick Presets Bar */
-    .presets-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      margin-bottom: 24px;
-      flex-wrap: wrap;
-    }
-
-    .presets-label {
-      font-size: 12px;
-      color: var(--text-dim);
-    }
-
-    .preset-chip {
-      background: #0B0F19;
-      border: 1px solid var(--card-border);
-      color: var(--text-body);
-      border-radius: 6px;
-      padding: 5px 12px;
-      font-size: 12px;
-      cursor: pointer;
-      transition: all 0.15s ease;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .preset-chip:hover {
-      border-color: var(--card-border-light);
-      background: var(--card-bg-hover);
-      color: var(--text-white);
-    }
-
-    .dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      display: inline-block;
-    }
-
-    .dot-green { background: var(--safe-green); }
-    .dot-red { background: var(--threat-red); }
-    .dot-amber { background: var(--warning-amber); }
-
-    /* Model Selection Cards */
-    .models-grid {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 12px;
-      margin-bottom: 24px;
-    }
-
-    @media (max-width: 640px) {
-      .models-grid {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .model-option {
-      background: #0B0F19;
-      border: 1px solid var(--card-border);
-      border-radius: 8px;
-      padding: 16px;
-      cursor: pointer;
-      display: flex;
-      gap: 12px;
-      align-items: flex-start;
-      transition: all 0.2s ease;
-    }
-
-    .model-option:hover:not(.disabled) {
-      border-color: var(--card-border-light);
-    }
-
-    .model-option.selected {
-      border-color: var(--primary);
-      background: rgba(37, 99, 235, 0.05);
-    }
-
-    .model-option.disabled {
-      opacity: 0.55;
-      cursor: not-allowed;
-      border-style: dashed;
-    }
-
-    .model-option input[type="radio"] {
-      margin-top: 3px;
-      accent-color: var(--primary);
-      cursor: pointer;
-    }
-
-    .model-title {
-      font-weight: 600;
-      font-size: 13.5px;
-      color: var(--text-white);
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-
-    .model-desc {
-      font-size: 12px;
-      color: var(--text-muted);
-      margin-top: 3px;
-      line-height: 1.4;
-    }
-
-    /* Scan Stream Loading State */
-    .scan-loader {
-      display: none;
-      margin-top: 20px;
-      padding: 16px;
-      background: #0B0F19;
-      border: 1px solid var(--card-border);
-      border-radius: 8px;
-      font-family: var(--font-mono);
-      font-size: 12.5px;
-      color: var(--text-body);
-    }
-
-    .loader-content {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .spinner {
-      width: 14px;
-      height: 14px;
-      border: 2px solid var(--primary);
-      border-top-color: transparent;
-      border-radius: 50%;
-      animation: spin 0.6s linear infinite;
-    }
-
-    @keyframes spin {
-      to { transform: rotate(360deg); }
-    }
-
-    /* Standby Grid */
-    .standby-row {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 14px;
-      margin-top: 24px;
-      padding-top: 24px;
-      border-top: 1px solid var(--card-border);
-    }
-
-    @media (max-width: 768px) {
-      .standby-row {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .standby-item {
-      background: #0B0F19;
-      border: 1px solid var(--card-border);
-      border-radius: 8px;
-      padding: 16px;
-    }
-
-    .item-label {
-      font-size: 11px;
-      font-weight: 600;
-      color: var(--text-dim);
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-
-    .item-val {
-      font-size: 15px;
-      font-weight: 700;
-      color: var(--text-white);
-      margin-top: 4px;
-    }
-
-    .item-desc {
-      font-size: 12px;
-      color: var(--text-muted);
-      margin-top: 4px;
-    }
-
-    /* Results Output Workbench */
-    .results-panel {
-      display: none;
-      margin-top: 28px;
-      padding-top: 24px;
-      border-top: 1px solid var(--card-border);
-    }
-
-    /* Tabs Bar */
-    .tabs-bar {
-      display: flex;
-      gap: 8px;
-      border-bottom: 1px solid var(--card-border);
-      margin-bottom: 24px;
-      overflow-x: auto;
-    }
-
-    .tab-btn {
-      background: transparent;
-      border: none;
-      border-bottom: 2px solid transparent;
-      color: var(--text-muted);
-      padding: 10px 16px;
-      font-weight: 500;
-      font-size: 13px;
-      cursor: pointer;
-      transition: all 0.2s ease;
-      white-space: nowrap;
-    }
-
-    .tab-btn:hover {
-      color: var(--text-white);
-    }
-
-    .tab-btn.active {
-      color: var(--primary);
-      border-bottom-color: var(--primary);
-      font-weight: 600;
-    }
-
-    .tab-page {
-      display: none;
-    }
-
-    .tab-page.active {
-      display: block;
-    }
-
-    /* Executive Verdict Card */
-    .verdict-card {
-      background: #0B0F19;
-      border: 1px solid var(--card-border);
-      border-radius: 10px;
-      padding: 24px;
-      margin-bottom: 20px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 20px;
-    }
-
-    .verdict-card.danger {
-      background: var(--threat-red-bg);
-      border-color: var(--threat-red-border);
-    }
-
-    .verdict-card.safe {
-      background: var(--safe-green-bg);
-      border-color: var(--safe-green-border);
-    }
-
-    .verdict-card.warning {
-      background: var(--warning-amber-bg);
-      border-color: var(--warning-amber-border);
-    }
-
-    .verdict-card.defused {
-      background: rgba(37, 99, 235, 0.08);
-      border-color: rgba(37, 99, 235, 0.3);
-    }
-
-    .verdict-title {
-      font-size: 20px;
-      font-weight: 800;
-      letter-spacing: -0.3px;
-    }
-
-    .color-danger { color: var(--threat-red); }
-    .color-safe { color: var(--safe-green); }
-    .color-warning { color: var(--warning-amber); }
-    .color-defused { color: #60A5FA; }
-
-    .verdict-sub {
-      font-size: 12.5px;
-      color: var(--text-muted);
-      margin-top: 4px;
-    }
-
-    .score-box {
-      text-align: right;
-    }
-
-    .score-number {
-      font-size: 38px;
-      font-weight: 800;
-      font-family: var(--font-mono);
-      line-height: 1;
-    }
-
-    .score-bar-bg {
-      width: 180px;
-      height: 6px;
-      background: #111827;
-      border-radius: 3px;
-      margin-top: 8px;
-      overflow: hidden;
-    }
-
-    .score-bar-fill {
-      height: 100%;
-      width: 0%;
-      border-radius: 3px;
-      transition: width 0.6s ease;
-    }
-
-    /* Comparison Banner */
-    .comparison-row {
-      display: flex;
-      justify-content: space-between;
-      padding: 12px 18px;
-      background: #0B0F19;
-      border: 1px solid var(--card-border);
-      border-radius: 8px;
-      font-family: var(--font-mono);
-      font-size: 12px;
-      margin-bottom: 20px;
-      flex-wrap: wrap;
-      gap: 12px;
-    }
-
-    .chip-badge {
-      padding: 2px 8px;
-      border-radius: 4px;
-      font-size: 11px;
-      font-weight: 600;
-    }
-
-    .chip-badge.raw { background: var(--threat-red-bg); color: var(--threat-red); border: 1px solid var(--threat-red-border); }
-    .chip-badge.warning { background: var(--warning-amber-bg); color: var(--warning-amber); border: 1px solid var(--warning-amber-border); }
-    .chip-badge.defused { background: var(--safe-green-bg); color: var(--safe-green); border: 1px solid var(--safe-green-border); }
-
-    /* Triage Action Box */
-    .triage-card {
-      background: #0B0F19;
-      border: 1px solid var(--card-border);
-      border-radius: 8px;
-      padding: 18px;
-      margin-bottom: 20px;
-    }
-
-    .triage-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 8px;
-    }
-
-    .triage-badge {
-      font-size: 11px;
-      font-weight: 700;
-      padding: 3px 8px;
-      border-radius: 4px;
-    }
-
-    .triage-badge.danger { background: var(--threat-red-bg); color: var(--threat-red); border: 1px solid var(--threat-red-border); }
-    .triage-badge.safe { background: var(--safe-green-bg); color: var(--safe-green); border: 1px solid var(--safe-green-border); }
-    .triage-badge.warning { background: var(--warning-amber-bg); color: var(--warning-amber); border: 1px solid var(--warning-amber-border); }
-
-    /* Anatomy Grid */
-    .anatomy-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 12px;
-      margin-top: 12px;
-    }
-
-    @media (max-width: 768px) {
-      .anatomy-grid { grid-template-columns: 1fr 1fr; }
-    }
-
-    @media (max-width: 500px) {
-      .anatomy-grid { grid-template-columns: 1fr; }
-    }
-
-    .anatomy-box {
-      background: #0B0F19;
-      border: 1px solid var(--card-border);
-      border-radius: 6px;
-      padding: 12px;
-    }
-
-    .anatomy-box .lbl {
-      font-size: 11px;
-      color: var(--text-muted);
-    }
-
-    .anatomy-box .val {
-      font-family: var(--font-mono);
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--text-white);
-      margin-top: 4px;
-      word-break: break-all;
-    }
-
-    /* Log Diagnostic Tables */
-    .log-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 12.5px;
-      margin-top: 12px;
-    }
-
-    .log-table th {
-      background: #0B0F19;
-      color: var(--text-muted);
-      font-weight: 600;
-      padding: 10px 14px;
-      border: 1px solid var(--card-border);
-      text-align: left;
-      font-size: 11.5px;
-    }
-
-    .log-table td {
-      padding: 10px 14px;
-      border: 1px solid var(--card-border);
-      background: #0B0F19;
-      color: var(--text-body);
-      font-family: var(--font-mono);
-    }
-
-    .val-strong {
-      color: var(--text-white);
-      font-weight: 700;
-    }
-
-    /* IOC Code Box */
-    .ioc-container {
-      background: #0B0F19;
-      border: 1px solid var(--card-border);
-      border-radius: 8px;
-      padding: 16px;
-      margin-top: 12px;
-    }
-
-    .ioc-title-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 8px;
-    }
-
-    .btn-secondary {
-      background: #1F2937;
-      border: 1px solid var(--card-border-light);
-      color: var(--text-white);
-      padding: 4px 10px;
-      border-radius: 4px;
-      font-size: 11px;
-      cursor: pointer;
-    }
-
-    .btn-secondary:hover {
-      background: #374151;
-    }
-
-    .ioc-text {
-      font-family: var(--font-mono);
-      font-size: 13px;
-      color: var(--text-white);
-      word-break: break-all;
-    }
-
-    .json-textarea {
-      width: 100%;
-      height: 200px;
-      background: #070A11;
-      border: 1px solid var(--card-border);
-      border-radius: 6px;
-      color: var(--text-body);
-      font-family: var(--font-mono);
-      font-size: 12px;
-      padding: 12px;
-      outline: none;
-      resize: vertical;
-    }
-
-    /* Footer */
-    .app-footer {
-      border-top: 1px solid var(--card-border);
-      padding: 20px 32px;
-      font-size: 12px;
-      color: var(--text-dim);
-      display: flex;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin-top: 40px;
-    }
-
-    .app-footer span {
-      color: var(--text-muted);
-    }
-  </style>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500&display=swap">
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+  <script defer src="{{ url_for('static', filename='app.js') }}"></script>
 </head>
 <body>
+  <a class="skip-link" href="#checker">Skip to the link checker</a>
 
-  <!-- Top Navigation Bar -->
-  <header class="navbar">
-    <div class="nav-brand">
-      <div class="brand-logo">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-      </div>
-      <span class="brand-title">Malicious Link Defuser</span>
-      <span class="brand-badge">SOC Console</span>
-    </div>
-    <div class="nav-telemetry">
-      <div>Ensemble: <strong style="color:var(--text-white)">Random Forest</strong></div>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="#top" aria-label="Link Defuser home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6"/><path d="m15.2 15.2 4.3 4.3"/><path d="M8 10.5h5"/></svg>
+        </span>
+        Link Defuser
+      </a>
+      <nav class="main-nav" aria-label="Main navigation">
+        <a href="#how-it-works">How it works</a>
+        <a href="#limitations">Limitations</a>
+        <a href="#privacy">Privacy</a>
+      </nav>
+      <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark mode">
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg>
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M4.6 4.6 6.2 6.2M17.8 17.8l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.6 19.4l1.6-1.6M17.8 6.2l1.6-1.6"/></svg>
+      </button>
     </div>
   </header>
 
-  <!-- Main Container -->
-  <main class="app-container">
-    
-    <!-- Page Header -->
-    <div class="header-panel">
-      <h1>URL Threat Analysis &amp; Defusal Console</h1>
-      <p>Lexical machine learning classification with hybrid domain reputation defusal intelligence.</p>
-    </div>
+  <main id="top">
+    <section class="hero shell" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow">Link safety, in plain English</p>
+        <h1 id="hero-title">Look before you <em>click.</em></h1>
+        <p class="lede">Paste a link and get a clear second opinion: <strong>Safe</strong>, <strong>Suspicious</strong>, or <strong>Dangerous</strong> — with reasons you can actually understand.</p>
+        <ul class="hero-points">
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v5c0 4.4 2.9 8.3 7 9.7 4.1-1.4 7-5.3 7-9.7V6l-7-3Z"/><path d="m9 12 2.2 2.2L15.2 10"/></svg>
+            <span>No clicking needed — we inspect the address itself, not the page.</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="6" r="2.4"/><path d="M8.4 18H14a3.5 3.5 0 0 0 0-7H9.5a3.5 3.5 0 0 1 0-7H15.6"/></svg>
+            <span>Short links are looked up safely, without ever opening the final page.</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.2 13.8 9l5.8 1.8-5.8 1.8L12 18.4l-1.8-5.8L4.4 10.8 10.2 9 12 3.2Z"/></svg>
+            <span>Plain-English reasons and a safe-to-share version of the link, never a wall of data.</span>
+          </li>
+        </ul>
+      </div>
 
-    <!-- Console Main Card -->
-    <div class="console-card">
-      <form id="checkForm">
-        
-        <!-- Search Input Bar -->
-        <span class="form-group-title">Target URL Inspection</span>
-        <div class="search-box">
-          <div class="input-group">
-            <span class="input-icon">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+      <div class="checker-column" id="checker">
+        <form class="checker-card" id="check-form" novalidate aria-describedby="check-hint">
+          <div class="card-head">
+            <h2>Check a link</h2>
+            <span class="model-tag" title="A random-forest model plus transparent safety rules">RF v3 + safety rules</span>
+          </div>
+
+          <label class="field-label" for="url-input">Link to check</label>
+          <div class="input-row" id="input-row">
+            <span class="input-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10.2 13.8a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2"/><path d="M13.8 10.2a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2"/></svg>
             </span>
-            <input type="text" id="urlInput" placeholder="https://example-phishing-login.com/auth/verify" maxlength="2048" required autocomplete="off" spellcheck="false">
+            <input
+              class="url-input"
+              id="url-input"
+              name="url"
+              type="text"
+              inputmode="url"
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck="false"
+              maxlength="4096"
+              placeholder="Paste a link, like example.com/page"
+              aria-describedby="check-hint url-error"
+              required
+            >
           </div>
-          <button type="submit" id="submitBtn" class="btn-primary">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-            Analyze Link
-          </button>
-        </div>
+          <p class="field-error" id="url-error" role="alert" hidden></p>
+          <p class="field-hint" id="check-hint">We trim stray spaces and add https:// if it’s missing. We inspect the address and never open the page for you.</p>
 
-        <!-- Quick Target Presets -->
-        <div class="presets-row">
-          <span class="presets-label">Quick Samples:</span>
-          <button type="button" class="preset-chip" onclick="setUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ')">
-            <span class="dot dot-green"></span> YouTube (Benign Authority)
+          <button class="primary-button" id="check-submit" type="submit">
+            <span class="spinner" hidden aria-hidden="true"></span>
+            <span class="button-label">Check link</span>
           </button>
-          <button type="button" class="preset-chip" onclick="setUrl('http://youtube.com-verify-account.xyz/login.php')">
-            <span class="dot dot-red"></span> Impersonation Phishing
-          </button>
-          <button type="button" class="preset-chip" onclick="setUrl('http://93.184.216.34/admin/login.php')">
-            <span class="dot dot-amber"></span> Direct IP Evasion
-          </button>
-          <button type="button" class="preset-chip" onclick="setUrl('https://bit.ly/3xY8zQp')">
-            <span class="dot dot-amber"></span> Shortened Redirect
-          </button>
-        </div>
 
-        <!-- Model Selection Cards -->
-        <span class="form-group-title">Ensemble Model Selection</span>
-        <div class="models-grid">
-          <label class="model-option selected" id="cardBaseline">
-            <input type="radio" name="modelChoice" value="baseline" checked>
-            <div>
-              <div class="model-title">Random Forest Ensemble v3 (Tranco + OpenPhish)</div>
-              <div class="model-desc">Trained with domain-isolated GroupKFold on realistic web &amp; phishing paths.</div>
-            </div>
-          </label>
-        </div>
-      </form>
+          <div class="request-error" id="request-error" role="alert" hidden></div>
 
-      <!-- Loading State -->
-      <div id="scanStream" class="scan-loader">
-        <div class="loader-content">
-          <span class="spinner"></span>
-          <span id="scanLogText">Extracting 16 lexical structural features...</span>
-        </div>
+          <div class="examples">
+            <span class="examples-label" id="examples-label">Or try a sample link</span>
+            <ul class="example-list" aria-labelledby="examples-label">
+              <li>
+                <button type="button" class="chip" data-example="https://example.com" data-verdict="safe">
+                  <span class="chip-dot" aria-hidden="true"></span>Safe <small>example.com</small>
+                </button>
+              </li>
+              <li>
+                <button type="button" class="chip" data-example="https://docs.google.com/forms/d/e/1FAIpQLSc-example/viewform" data-verdict="suspicious">
+                  <span class="chip-dot" aria-hidden="true"></span>Suspicious <small>hosted form</small>
+                </button>
+              </li>
+              <li>
+                <button type="button" class="chip" data-example="https://paypa1.com/signin" data-verdict="dangerous">
+                  <span class="chip-dot" aria-hidden="true"></span>Dangerous <small>paypa1.com/signin</small>
+                </button>
+              </li>
+              <li>
+                <button type="button" class="chip" data-example="http://192.168.1.1/admin" data-verdict="unknown">
+                  <span class="chip-dot" aria-hidden="true"></span>Not rated <small>local address</small>
+                </button>
+              </li>
+            </ul>
+          </div>
+        </form>
+
+        <section class="result-region" id="result-region" tabindex="-1" hidden></section>
+        <p class="sr-only" id="status-announcer" role="status" aria-live="polite" aria-atomic="true"></p>
       </div>
+    </section>
 
-      <!-- Standby Grid (Default state) -->
-      <div id="standbyGrid" class="standby-row">
-        <div class="standby-item">
-          <div class="item-label">ML Architecture</div>
-          <div class="item-val">Random Forest</div>
-          <div class="item-desc">Evaluates 16 lexical and structural URL attributes.</div>
+    <section class="shell recent-section" id="recent" aria-labelledby="recent-title" hidden>
+      <div class="recent-card">
+        <div class="recent-head">
+          <div class="recent-title-wrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.6V12l2.9 1.8"/></svg>
+            <h2 id="recent-title">Recent checks</h2>
+          </div>
+          <button type="button" class="text-button" id="clear-recent">Clear list</button>
         </div>
-        <div class="standby-item">
-          <div class="item-label">Defusal Engine</div>
-          <div class="item-val">Hybrid Defuser</div>
-          <div class="item-desc">Fuses raw ML score with domain reputation and brand protection rules.</div>
-        </div>
-        <div class="standby-item">
-          <div class="item-label">Dataset Baseline</div>
-          <div class="item-val">Vrbancic Phishing Websites Dataset</div>
-          <div class="item-desc">Trained on the Vrbancic Phishing Websites Dataset (88,647 URLs).</div>
-        </div>
+        <ul class="recent-list" id="recent-list"></ul>
+        <p class="recent-note">Kept only in this browser tab — closing the tab clears this list.</p>
       </div>
+    </section>
 
-      <!-- Results Workbench Panel -->
-      <div id="resultsWorkbench" class="results-panel">
-        
-        <!-- Navigation Tabs Bar -->
-        <div class="tabs-bar">
-          <button type="button" class="tab-btn active" data-tab="tab-overview" onclick="selectNavTab('tab-overview', this)">Executive Verdict</button>
-          <button type="button" class="tab-btn" data-tab="tab-sensors" onclick="selectNavTab('tab-sensors', this)">Feature Signals &amp; Importance</button>
-          <button type="button" class="tab-btn" data-tab="tab-ioc" onclick="selectNavTab('tab-ioc', this)">IOC &amp; Incident JSON</button>
-        </div>
-
-        <!-- TAB 1: EXECUTIVE VERDICT -->
-        <div id="tab-overview" class="tab-page active">
-          
-          <div id="verdictCard" class="verdict-card safe">
-            <div>
-              <div style="font-size:11px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.5px">Classification Verdict</div>
-              <div id="verdictTitle" class="verdict-title color-safe" style="margin-top:2px">Likely Safe</div>
-              <div id="threatClass" class="verdict-sub">Verified Benign Platform &bull; MITRE ATT&amp;CK: BENIGN</div>
-            </div>
-            <div class="score-box">
-              <div style="font-size:11px;font-weight:600;color:var(--text-muted);text-transform:uppercase">Threat Risk Score</div>
-              <div id="riskScorePercent" class="score-number color-safe">0.0%</div>
-              <div class="score-bar-bg">
-                <div id="riskMeterBar" class="score-bar-fill"></div>
-              </div>
-            </div>
-          </div>
-
-          <div class="comparison-row">
-            <div><span style="color:var(--text-muted)">Raw ML Probability:</span> <span id="rawMlBadge" class="chip-badge raw">0.0%</span></div>
-            <div><span style="color:var(--text-muted)">Rule Override:</span> <span id="ruleOverrideBadge" class="chip-badge warning">None (Pure ML)</span></div>
-            <div><span style="color:var(--text-muted)">Defuser Outcome:</span> <span id="defusedBadge" class="chip-badge defused">EVALUATED 0.0%</span></div>
-          </div>
-
-          <div class="triage-card">
-            <div class="triage-header">
-              <span style="font-size:12px;font-weight:600;color:var(--text-muted);text-transform:uppercase">Recommended Action</span>
-              <span id="triageChip" class="triage-badge safe">PERMIT / TRUSTED</span>
-            </div>
-            <div id="triageText" style="font-size:13.5px;color:var(--text-white)">
-              Platform identity validated. Safe for endpoint access.
-            </div>
-          </div>
-
-          <span class="form-group-title" style="margin-top:20px">Network Telemetry &amp; Link Anatomy</span>
-          <div class="anatomy-grid">
-            <div class="anatomy-box">
-              <div class="lbl">PROTOCOL</div>
-              <div class="val" id="anatScheme">HTTPS</div>
-            </div>
-            <div class="anatomy-box">
-              <div class="lbl">REGISTERED DOMAIN</div>
-              <div class="val" id="anatDomain">-</div>
-            </div>
-            <div class="anatomy-box">
-              <div class="lbl">DNS RESOLUTION</div>
-              <div class="val" id="anatDns">-</div>
-            </div>
-            <div class="anatomy-box">
-              <div class="lbl">PATH</div>
-              <div class="val" id="anatPath">/</div>
-            </div>
-            <div class="anatomy-box">
-              <div class="lbl">QUERY PARAMETERS</div>
-              <div class="val" id="anatQuery">(none)</div>
-            </div>
-            <div class="anatomy-box">
-              <div class="lbl">SHORTENER DETECTED</div>
-              <div class="val" id="anatShort">NO</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- TAB 2: EXPLAINABLE AI & SHAP CONTRIBUTIONS -->
-        <div id="tab-sensors" class="tab-page">
-          <span class="form-group-title">Per-URL SHAP Feature Contributions</span>
-          <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px">Signed TreeExplainer contributions calculated dynamically for this specific URL, showing exact feature push towards Phishing (+) or Safe (-).</p>
-          <table class="log-table">
-            <thead>
-              <tr>
-                <th>SIGNAL KEY</th>
-                <th>EXTRACTED VALUE</th>
-                <th>SHAP IMPACT</th>
-                <th>DIRECTION / PUSH</th>
-                <th>STRUCTURAL EXPLANATION</th>
-              </tr>
-            </thead>
-            <tbody id="topSignalsBody"></tbody>
-          </table>
-
-          <span class="form-group-title" style="margin-top:24px">Complete 16-Dimensional Feature Attribution Vector</span>
-          <table class="log-table">
-            <thead>
-              <tr>
-                <th>FEATURE KEY</th>
-                <th>EXTRACTED VALUE</th>
-                <th>SHAP IMPACT</th>
-                <th>DIRECTION</th>
-                <th>STRUCTURAL EXPLANATION</th>
-              </tr>
-            </thead>
-            <tbody id="allSensorsBody"></tbody>
-          </table>
-        </div>
-
-        <!-- TAB 3: IOC REPORT -->
-        <div id="tab-ioc" class="tab-page">
-          <span class="form-group-title">Indicators of Compromise (IOCs)</span>
-
-          <div class="ioc-container">
-            <div class="ioc-title-row">
-              <span class="form-group-title" style="margin:0">Defanged URL</span>
-              <button type="button" class="btn-secondary" onclick="copyText('defangedUrlText', this)">Copy Defanged</button>
-            </div>
-            <div class="ioc-text" id="defangedUrlText">-</div>
-          </div>
-
-          <div class="ioc-container">
-            <div class="ioc-title-row">
-              <span class="form-group-title" style="margin:0">SHA-256 URL Fingerprint</span>
-              <button type="button" class="btn-secondary" onclick="copyText('sha256Text', this)">Copy SHA256</button>
-            </div>
-            <div class="ioc-text" id="sha256Text">-</div>
-          </div>
-
-          <div class="ioc-container">
-            <div class="ioc-title-row">
-              <span class="form-group-title" style="margin:0">Threat Intelligence JSON Payload</span>
-              <button type="button" class="btn-secondary" onclick="copyJson(this)">Copy JSON</button>
-            </div>
-            <textarea class="json-textarea" id="jsonPreview" readonly></textarea>
-          </div>
-        </div>
-
+    <section class="trust-section shell" id="how-it-works" aria-labelledby="how-title">
+      <div class="section-head">
+        <p class="eyebrow">How it works</p>
+        <h2 id="how-title">Three calm steps before you click.</h2>
+        <p>A random-forest classifier weighs 16 structural clues in the address, then a set of transparent safety rules catches well-known tricks. Short links get a careful look ahead.</p>
       </div>
+      <div class="steps">
+        <article class="step-card">
+          <span class="step-number" aria-hidden="true">1</span>
+          <h3>We tidy the address</h3>
+          <p>Extra spaces are trimmed, a missing <code>https://</code> is added, and only real web links are accepted. Spelling tricks and odd punctuation are left in place because they can be clues.</p>
+        </article>
+        <article class="step-card">
+          <span class="step-number" aria-hidden="true">2</span>
+          <h3>The model and rules weigh in</h3>
+          <p>The classifier scores how much the link resembles known phishing patterns. Safety rules then step in for clear-cut cases, like a look-alike brand name, a raw IP address, or a link shortener.</p>
+        </article>
+        <article class="step-card">
+          <span class="step-number" aria-hidden="true">3</span>
+          <h3>You get a plain-English verdict</h3>
+          <p>Top signals are translated into everyday words, with a confidence score, a risk level, and advice on what to do next. The link itself is shown defanged so it can’t be clicked by mistake.</p>
+        </article>
+      </div>
+      <div class="pipeline" aria-label="Checking pipeline">
+        <span>Your link</span><b aria-hidden="true">→</b>
+        <span>Tidy &amp; validate</span><b aria-hidden="true">→</b>
+        <span>16 structural clues</span><b aria-hidden="true">→</b>
+        <span>Classifier + safety rules</span><b aria-hidden="true">→</b>
+        <span>Safe redirect look-ahead</span><b aria-hidden="true">→</b>
+        <span>Plain-English result</span>
+      </div>
+    </section>
 
-    </div>
+    <section class="trust-section shell" id="limitations" data-section="limitations" aria-labelledby="limits-title">
+      <div class="section-head">
+        <p class="eyebrow">Honest limits</p>
+        <h2 id="limits-title">What this checker can’t do.</h2>
+        <p>It is a useful second opinion built on the address, not a rubber stamp. Knowing where it stops is part of using it well.</p>
+      </div>
+      <div class="two-col">
+        <ul class="note-list">
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12s3.1-5.5 8.5-5.5 8.5 5.5 8.5 5.5-3.1 5.5-8.5 5.5S3.5 12 3.5 12Z"/><circle cx="12" cy="12" r="2.6"/><path d="m4.5 4.5 15 15"/></svg>
+            <div><strong>It can’t see the page</strong>It only reads the address and its structure. A real site that has been hacked, or a scam hosted on a big platform, can still look ordinary to us.</div>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.2 13.8a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2"/><path d="M13.8 10.2a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2"/></svg>
+            <div><strong>Short links stay cautious</strong>If a shortener blocks our header-only lookup or runs out of time, we say so plainly and keep the link Suspicious rather than guessing where it leads.</div>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.2 13.8 9l5.8 1.8-5.8 1.8L12 18.4l-1.8-5.8L4.4 10.8 10.2 9 12 3.2Z"/></svg>
+            <div><strong>New tricks can slip through</strong>The model learned from historical phishing examples. A brand-new technique, a very short-lived domain, or a scam that uses no link at all may not be recognised.</div>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10.5" width="16" height="10" rx="2.4"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>
+            <div><strong>Private addresses aren’t rated</strong>Local and private network addresses are reported as “Not assessed”, with no confidence score, because they are not public websites we can judge.</div>
+          </li>
+        </ul>
+        <aside class="honest-box" aria-label="A second opinion, not a guarantee">
+          <h3>A second opinion, not a guarantee.</h3>
+          <p>“Safe” means no strong warning signs were found in the address. It does not certify the site, its owner, or what happens after you click.</p>
+          <p>If a message pressures you to act urgently, asks for a password or payment, or offers something too good to be true, verify it another way: open the organisation’s official app or type its address yourself.</p>
+        </aside>
+      </div>
+    </section>
 
+    <section class="trust-section shell" id="privacy" data-section="privacy" aria-labelledby="privacy-title">
+      <div class="section-head">
+        <p class="eyebrow">Privacy</p>
+        <h2 id="privacy-title">Your link is checked, not collected.</h2>
+        <p>Links can contain private tokens, search terms, or personal details in the path and query. We designed the checker so it doesn’t hold on to them.</p>
+      </div>
+      <div class="two-col">
+        <ul class="note-list">
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.4"/><path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5"/></svg>
+            <div><strong>Logs keep the hostname, not the path</strong>Each check is logged with a request ID, a short hash of the address, the hostname, the verdict, and how long it took. Paths, queries, and fragments are not logged.</div>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="6" r="2.4"/><path d="M8.4 18H14a3.5 3.5 0 0 0 0-7H9.5a3.5 3.5 0 0 1 0-7H15.6"/></svg>
+            <div><strong>Look-ahead is limited and header-only</strong>We contact only known link shorteners and trusted redirectors. Redirects are never followed automatically, only the redirect information is read, and the final page is never opened.</div>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.6V12l2.9 1.8"/></svg>
+            <div><strong>Recent checks stay in your tab</strong>The history list uses your browser’s session storage. It disappears when you close the tab and is never sent to the server as a history.</div>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v5c0 4.4 2.9 8.3 7 9.7 4.1-1.4 7-5.3 7-9.7V6l-7-3Z"/><path d="m9 12 2.2 2.2L15.2 10"/></svg>
+            <div><strong>Simple, memory-only abuse limits</strong>Rate limiting uses your connection’s IP address in server memory for a short window. There are no accounts, ads, or tracking scripts.</div>
+          </li>
+        </ul>
+        <aside class="honest-box" aria-label="What leaves your browser">
+          <h3>What leaves your browser.</h3>
+          <p>The link you paste is sent to this checker so the model can score it. For short links and trusted redirectors, the redirector receives a request for its redirect headers only.</p>
+          <p>The page loads its typefaces from Google Fonts, which means a request to Google’s font servers that doesn’t include the link you type.</p>
+          <div class="privacy-badges" aria-label="Privacy highlights">
+            <span class="privacy-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.6 4.6L19 6.8"/></svg>No account needed</span>
+            <span class="privacy-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.6 4.6L19 6.8"/></svg>No page content fetched</span>
+            <span class="privacy-badge"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.6 4.6L19 6.8"/></svg>No full links logged</span>
+          </div>
+        </aside>
+      </div>
+    </section>
   </main>
 
-  <!-- Footer -->
-  <footer class="app-footer">
-    <div>Malicious Link Defuser &bull; Machine Learning Project</div>
-    <div>Vrbancic et al. 2020 &bull; 88,647 URLs</div>
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <span class="footer-brand">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15.2 15.2 4.3 4.3"/><path d="M8 10.5h5"/></svg>
+        Link Defuser
+      </span>
+      <span class="footer-meta">
+        <span>© <span id="model-note">2026</span> Link Defuser</span>
+        <span>Scores from rf_v3.joblib, version {{ app_version }}</span>
+        <span>For personal caution, not a security audit.</span>
+      </span>
+    </div>
   </footer>
-
-  <script>
-    let currentData = null;
-
-    const form = document.getElementById('checkForm');
-    const urlInput = document.getElementById('urlInput');
-    const submitBtn = document.getElementById('submitBtn');
-    const scanStream = document.getElementById('scanStream');
-    const scanLogText = document.getElementById('scanLogText');
-    const resultsWorkbench = document.getElementById('resultsWorkbench');
-    const standbyGrid = document.getElementById('standbyGrid');
-
-    function setUrl(url) {
-      if (url.length > 2048) {
-        url = url.slice(0, 2048);
-      }
-      urlInput.value = url;
-    }
-
-    function selectNavTab(tabId, btn) {
-      document.querySelectorAll('.tab-btn').forEach(c => c.classList.remove('active'));
-      document.querySelectorAll('.tab-page').forEach(tab => tab.classList.remove('active'));
-
-      if (btn) {
-        btn.classList.add('active');
-      } else {
-        const matchingBtn = document.querySelector(`.tab-btn[data-tab="${tabId}"]`);
-        if (matchingBtn) matchingBtn.classList.add('active');
-      }
-
-      const target = document.getElementById(tabId);
-      if (target) {
-        target.classList.add('active');
-      }
-    }
-
-    function copyText(elementId, btn) {
-      const el = document.getElementById(elementId);
-      const text = el ? el.textContent : '';
-      if (!text) return;
-      navigator.clipboard.writeText(text).then(() => {
-        const originalText = btn.textContent;
-        btn.textContent = 'Copied!';
-        setTimeout(() => { btn.textContent = originalText; }, 1500);
-      });
-    }
-
-    function copyJson(btn) {
-      const el = document.getElementById('jsonPreview');
-      const text = el ? el.value : '';
-      if (!text) return;
-      navigator.clipboard.writeText(text).then(() => {
-        const originalText = btn.textContent;
-        btn.textContent = 'Copied JSON!';
-        setTimeout(() => { btn.textContent = originalText; }, 1500);
-      });
-    }
-
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      let url = urlInput.value.trim();
-
-      if (!url) return;
-
-      if (url.length > 2048) {
-        alert('URL length exceeds maximum limit of 2048 characters.');
-        return;
-      }
-
-      submitBtn.disabled = true;
-      scanStream.style.display = 'block';
-      resultsWorkbench.style.display = 'none';
-
-      scanLogText.textContent = 'Extracting 16 lexical structural features...';
-
-      try {
-        const response = await fetch('/check', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: url, model: 'baseline' }),
-        });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-          throw new Error(data.error || 'Server error: ' + response.status);
-        }
-
-        currentData = data;
-
-        setTimeout(() => {
-          scanStream.style.display = 'none';
-          standbyGrid.style.display = 'none';
-          renderConsoleWorkbench(data);
-          submitBtn.disabled = false;
-        }, 300);
-
-      } catch (err) {
-        scanStream.style.display = 'none';
-        alert(err.message || 'An error occurred while analyzing the URL.');
-        submitBtn.disabled = false;
-      }
-    });
-
-    function renderConsoleWorkbench(data) {
-      resultsWorkbench.style.display = 'block';
-      selectNavTab('tab-overview');
-
-      // 1. Verdict & Status
-      const isDefused = data.is_defused;
-      const status = data.defuser_status;
-      const score = data.risk_score || 0;
-      const rawMl = data.raw_ml_score || 0;
-
-      const verdictCard = document.getElementById('verdictCard');
-      const verdictTitle = document.getElementById('verdictTitle');
-      const threatClass = document.getElementById('threatClass');
-      const riskScorePercent = document.getElementById('riskScorePercent');
-      const riskMeterBar = document.getElementById('riskMeterBar');
-      const rawMlBadge = document.getElementById('rawMlBadge');
-      const defusedBadge = document.getElementById('defusedBadge');
-
-      riskScorePercent.textContent = score.toFixed(1) + '%';
-      riskMeterBar.style.width = Math.min(100, Math.max(0, score)) + '%';
-      rawMlBadge.textContent = `${rawMl.toFixed(1)}%`;
-
-      const ruleOverrideBadge = document.getElementById('ruleOverrideBadge');
-      if (ruleOverrideBadge) {
-        if (data.rule_override) {
-          ruleOverrideBadge.textContent = data.rule_override;
-          ruleOverrideBadge.className = 'chip-badge warning';
-        } else {
-          ruleOverrideBadge.textContent = 'None (Pure ML)';
-          ruleOverrideBadge.className = 'chip-badge defused';
-        }
-      }
-
-      const mitreTag = data.mitre && data.mitre.id !== 'N/A' && data.mitre.id !== 'BENIGN'
-        ? ` • MITRE ATT&CK: ${data.mitre.id} (${data.mitre.name})`
-        : '';
-      threatClass.textContent = `${data.threat_class || 'Standard Analysis'}${mitreTag}`;
-
-      if (isDefused) {
-        verdictCard.className = 'verdict-card defused';
-        verdictTitle.textContent = 'Likely Safe (Defused False Positive)';
-        verdictTitle.className = 'verdict-title color-defused';
-        riskScorePercent.className = 'score-number color-defused';
-        riskMeterBar.style.background = '#60A5FA';
-        defusedBadge.textContent = `DEFUSED TO ${score.toFixed(1)}% (SAFE)`;
-        defusedBadge.className = 'chip-badge defused';
-      } else if (status === 'danger') {
-        verdictCard.className = 'verdict-card danger';
-        verdictTitle.textContent = data.verdict;
-        verdictTitle.className = 'verdict-title color-danger';
-        riskScorePercent.className = 'score-number color-danger';
-        riskMeterBar.style.background = 'var(--threat-red)';
-        defusedBadge.textContent = `THREAT ${score.toFixed(1)}%`;
-        defusedBadge.className = 'chip-badge raw';
-      } else if (status === 'warning') {
-        verdictCard.className = 'verdict-card warning';
-        verdictTitle.textContent = data.verdict;
-        verdictTitle.className = 'verdict-title color-warning';
-        riskScorePercent.className = 'score-number color-warning';
-        riskMeterBar.style.background = 'var(--warning-amber)';
-        defusedBadge.textContent = `SUSPICIOUS ${score.toFixed(1)}%`;
-        defusedBadge.className = 'chip-badge warning';
-      } else {
-        verdictCard.className = 'verdict-card safe';
-        verdictTitle.textContent = data.verdict;
-        verdictTitle.className = 'verdict-title color-safe';
-        riskScorePercent.className = 'score-number color-safe';
-        riskMeterBar.style.background = 'var(--safe-green)';
-        defusedBadge.textContent = `EVALUATED ${score.toFixed(1)}% (SAFE)`;
-        defusedBadge.className = 'chip-badge defused';
-      }
-
-      // Triage Guidance
-      if (data.triage) {
-        const triageChip = document.getElementById('triageChip');
-        triageChip.textContent = data.triage.action;
-        triageChip.className = `triage-badge ${data.triage.badge}`;
-        document.getElementById('triageText').textContent = `${data.defuser_action} ${data.triage.summary}`;
-      }
-
-      // Anatomy
-      if (data.anatomy) {
-        document.getElementById('anatScheme').textContent = data.anatomy.scheme || 'HTTP';
-        document.getElementById('anatDomain').textContent = data.anatomy.root_domain || data.anatomy.netloc || '-';
-        document.getElementById('anatDns').textContent = data.anatomy.dns_status || 'Unresolved / Inactive';
-        document.getElementById('anatPath').textContent = data.anatomy.path || '/';
-        document.getElementById('anatQuery').textContent = data.anatomy.query || '(none)';
-        document.getElementById('anatShort').textContent = data.anatomy.is_shortened ? 'YES (SHORTENER)' : 'NO';
-      }
-
-      // Top Dynamic SHAP Feature Contributions Table
-      const topSignalsBody = document.getElementById('topSignalsBody');
-      while (topSignalsBody.firstChild) {
-        topSignalsBody.removeChild(topSignalsBody.firstChild);
-      }
-      if (Array.isArray(data.top_features)) {
-        data.top_features.forEach(feat => {
-          const tr = document.createElement('tr');
-
-          const tdName = document.createElement('td');
-          tdName.style.color = 'var(--text-white)';
-          tdName.style.fontWeight = '600';
-          tdName.textContent = feat.name;
-
-          const tdVal = document.createElement('td');
-          const spanVal = document.createElement('span');
-          spanVal.className = 'val-strong';
-          spanVal.textContent = String(feat.value);
-          tdVal.appendChild(spanVal);
-
-          const tdShap = document.createElement('td');
-          const valNum = feat.shap_value !== undefined ? feat.shap_value : (feat.importance || 0);
-          const sign = valNum > 0 ? '+' : '';
-          tdShap.textContent = `${sign}${valNum.toFixed(4)}`;
-          tdShap.style.fontFamily = 'var(--font-mono)';
-          tdShap.style.fontWeight = '700';
-          tdShap.style.color = (feat.direction === 'phishing' || valNum > 0) ? 'var(--threat-red)' : 'var(--safe-green)';
-
-          const tdDir = document.createElement('td');
-          const spanDir = document.createElement('span');
-          const isPhish = (feat.direction === 'phishing' || valNum > 0);
-          spanDir.className = `chip-badge ${isPhish ? 'raw' : 'defused'}`;
-          spanDir.textContent = isPhish ? 'PUSH PHISHING (+)' : 'PUSH SAFE (-)';
-          tdDir.appendChild(spanDir);
-
-          const tdDesc = document.createElement('td');
-          tdDesc.textContent = feat.description;
-
-          tr.appendChild(tdName);
-          tr.appendChild(tdVal);
-          tr.appendChild(tdShap);
-          tr.appendChild(tdDir);
-          tr.appendChild(tdDesc);
-
-          topSignalsBody.appendChild(tr);
-        });
-      }
-
-      // Complete 16 Sensors Attribution Vector Table
-      const allSensorsBody = document.getElementById('allSensorsBody');
-      while (allSensorsBody.firstChild) {
-        allSensorsBody.removeChild(allSensorsBody.firstChild);
-      }
-      if (Array.isArray(data.all_features)) {
-        data.all_features.forEach(feat => {
-          const tr = document.createElement('tr');
-
-          const tdName = document.createElement('td');
-          tdName.style.color = 'var(--text-white)';
-          tdName.style.fontWeight = '600';
-          tdName.textContent = feat.name;
-
-          const tdVal = document.createElement('td');
-          const spanVal = document.createElement('span');
-          spanVal.className = 'val-strong';
-          spanVal.textContent = String(feat.value);
-          tdVal.appendChild(spanVal);
-
-          const tdShap = document.createElement('td');
-          const valNum = feat.shap_value !== undefined ? feat.shap_value : (feat.importance || 0);
-          const sign = valNum > 0 ? '+' : '';
-          tdShap.textContent = `${sign}${valNum.toFixed(4)}`;
-          tdShap.style.fontFamily = 'var(--font-mono)';
-          tdShap.style.fontWeight = '700';
-          tdShap.style.color = (feat.direction === 'phishing' || valNum > 0) ? 'var(--threat-red)' : 'var(--safe-green)';
-
-          const tdDir = document.createElement('td');
-          const spanDir = document.createElement('span');
-          const isPhish = (feat.direction === 'phishing' || valNum > 0);
-          spanDir.className = `chip-badge ${isPhish ? 'raw' : 'defused'}`;
-          spanDir.textContent = isPhish ? 'PHISHING (+)' : 'SAFE (-)';
-          tdDir.appendChild(spanDir);
-
-          const tdDesc = document.createElement('td');
-          tdDesc.textContent = feat.description;
-
-          tr.appendChild(tdName);
-          tr.appendChild(tdVal);
-          tr.appendChild(tdShap);
-          tr.appendChild(tdDir);
-          tr.appendChild(tdDesc);
-
-          allSensorsBody.appendChild(tr);
-        });
-      }
-
-      // IOC Tab
-      if (data.ioc) {
-        document.getElementById('defangedUrlText').textContent = data.ioc.defanged_url || data.url;
-        document.getElementById('sha256Text').textContent = data.ioc.sha256 || '-';
-      }
-      document.getElementById('jsonPreview').value = JSON.stringify(data, null, 2);
-
-      resultsWorkbench.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
-  </script>
 </body>
 </html>

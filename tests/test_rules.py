@@ -74,11 +74,67 @@ def test_url_length_limit_returns_400():
     assert response.status_code == 400
 
 
-def test_youtube_raw_ml_score():
-    """Reports actual raw ML score for YouTube; do NOT tune this test to pass."""
-    r = get_prediction_result("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "baseline")
+@pytest.mark.xfail(
+    strict=True,
+    reason="rf_v3 currently scores ~39%, model must be fixed, not the test",
+)
+def test_youtube_raw_ml_score_below_30():
+    r = get_prediction_result("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
     actual_score = r["raw_ml_score"]
-    # Actual raw ML score from rf_v3: 39.0% (reported honestly — above 30% threshold).
-    # This test documents the number honestly; it does NOT assert < 30 since that would require tuning.
     print(f"\n[INFO] YouTube raw ML score (rf_v3): {actual_score}%")
-    assert 0 <= actual_score <= 100  # sanity check only
+    assert actual_score < 30
+
+
+@pytest.mark.parametrize("url", [
+    "https://www.google.de/",
+    "https://accounts.google.co.uk/ServiceLogin",
+    "https://www.paypal.co.uk/verify",
+    "https://aws.amazon.com",
+    "http://pineapple.com",
+])
+def test_brand_regression_not_impersonation(url):
+    _, host = parse_host(url)
+    root = get_root_domain(host)
+    is_imp, brand = check_brand_impersonation(host, root)
+    assert not is_imp, f"{url} was falsely flagged as {brand}"
+
+
+@pytest.mark.parametrize("url", [
+    "http://paypa1.com/signin",
+    "http://xn--pypal-4ve.com/login",
+    "https://login.microsoftonline.com.evil.com/",
+    "http://youtube.com-verify-account.xyz/login.php",
+])
+def test_brand_regression_impersonation(url):
+    _, host = parse_host(url)
+    root = get_root_domain(host)
+    is_imp, _ = check_brand_impersonation(host, root)
+    assert is_imp, f"{url} was not flagged as brand impersonation"
+
+
+def test_open_redirect_not_trusted_branch():
+    r = get_prediction_result("https://www.google.com/url?q=http://evil.com/login")
+    assert not r["is_authority"]
+    assert not r["is_defused"]
+    assert r["rule_override"] != "AUTHORITY ALLOWLIST RULE"
+    assert r["verdict"] != "Likely Safe"
+
+
+@pytest.mark.parametrize("url", [
+    "http://2130706433/login",
+    "http://0x7f000001/login",
+    "http://0177.0.0.1/login",
+    "http://127.1/login",
+])
+def test_private_obfuscated_ips_are_neutral(url):
+    r = get_prediction_result(url)
+    assert r["verdict"] == "Private / Local Address"
+    assert r["defuser_status"] == "neutral"
+    assert r["risk_score"] is None
+    assert r["level"] == "not_assessed"
+
+
+def test_public_obfuscated_ip_is_flagged():
+    r = get_prediction_result("http://134744072/login")
+    assert r["verdict"] == "Obfuscated IP host"
+    assert r["level"] in ("suspicious", "malicious")

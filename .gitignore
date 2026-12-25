@@ -7,6 +7,12 @@ __pycache__/
 *.egg-info/
 dist/
 build/
+.pytest_cache/
+tests/output*.txt
+
+# Large training-only artifacts (reproducible with src/train.py)
+models/rf_refined.joblib
+models/refined_features.joblib
 
 # Virtual environments
 venv/

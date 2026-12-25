@@ -9,7 +9,6 @@ from extract_features import extract_features, SCHEME_RE
 from app import (
     get_root_domain,
     check_brand_impersonation,
-    classify_ip_host,
     is_user_content_host,
     get_prediction_result,
     app
@@ -89,13 +88,17 @@ class TestDefuser(unittest.TestCase):
         self.assertEqual(res["verdict"], "Suspicious (hidden destination)")
 
     def test_verdict_ip_hosts(self):
-        """Test: private IP -> 'Not a public link', public IP -> 'Suspicious'."""
+        """Test: private IP -> 'Private / Local Address', public IP -> 'Suspicious'."""
         # Private IP
         res_priv = get_prediction_result("http://192.168.1.1/admin")
-        self.assertEqual(res_priv["verdict"], "Not a public link")
+        self.assertEqual(res_priv["verdict"], "Private / Local Address")
+        self.assertEqual(res_priv["defuser_status"], "neutral")
+        self.assertIsNone(res_priv["risk_score"])
 
         res_loop = get_prediction_result("http://127.0.0.1:8080/dashboard")
-        self.assertEqual(res_loop["verdict"], "Not a public link")
+        self.assertEqual(res_loop["verdict"], "Private / Local Address")
+        self.assertEqual(res_loop["defuser_status"], "neutral")
+        self.assertIsNone(res_loop["risk_score"])
 
         # Public IP
         res_pub = get_prediction_result("http://93.184.216.34/login")
