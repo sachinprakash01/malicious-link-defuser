@@ -1,0 +1,20 @@
+{
+  "artifacts": {
+    "rf_v3.joblib": {
+      "sha256": "b6ceaf382913382fd3a2f7b090562359997afb29351d76ddd92bc0140f15d730",
+      "size_bytes": 8948217
+    },
+    "shap_explainer_v3.joblib": {
+      "sha256": "6baa8d4a39f4ad50cc0ff5dbb502fe09acf33f3a3e6c42444cb5d4274ed440d1",
+      "size_bytes": 12257286
+    },
+    "v3_features.joblib": {
+      "sha256": "76b442a4ac67d36cc40bfe653570cf0d16a560fcbda63fd0b33507a9468a290a",
+      "size_bytes": 273
+    }
+  },
+  "numpy": "2.5.3",
+  "python": "3.12.10",
+  "scikit-learn": "1.9.1",
+  "shap": "0.54.1"
+}
